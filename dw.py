@@ -124,7 +124,8 @@ def patch(app, data, original, work):
             require(code > source["version_code"], "Expected an update above the pinned version")
 
     subprocess.run(["gradle", "-q", "--max-workers=2", ":patches:jar"], cwd=ROOT, check=True)
-    bundle = ROOT / "patches/build/libs/droidworks.mpp"
+    bundle = work / "droidworks.mpp"
+    shutil.copyfile(ROOT / "patches/build/libs/droidworks.mpp", bundle)
     result = work / "result.json"
     output = work / "unsigned.apk"
     subprocess.run(["java", "-jar", desktop(), "patch", "-p", bundle, "--exclusive",
@@ -160,9 +161,7 @@ def build(app, apk=None, update=False):
         if update:
             source = data["github"]
             url, digest = latest(source)
-            if digest == data["sha256"]:
-                print(f"{app} is current")
-                return
+            print(f"{app} is current" if digest == data["sha256"] else f"New release for {app}")
             download(url, original, digest)
         elif app == "fixture":
             require(apk is None, "Fixture input is built from source")
@@ -186,7 +185,6 @@ def build(app, apk=None, update=False):
         if update and source["publish_unsigned"] and "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print(f"directory={target.relative_to(ROOT)}", file=out)
-                print(f"tag={app}-{digest[:16]}-{os.environ['GITHUB_SHA'][:12]}", file=out)
 
 
 def main():
@@ -200,7 +198,9 @@ def main():
     commands.add_parser("update").add_argument("app")
     args = parser.parse_args()
     if args.command == "install-sdk":
-        subprocess.run(["sdkmanager", f"build-tools;{BUILD_TOOLS}", f"platforms;{ANDROID}"], check=True)
+        manager = SDK / "cmdline-tools/latest/bin/sdkmanager"
+        subprocess.run([manager if manager.is_file() else "sdkmanager",
+                        f"build-tools;{BUILD_TOOLS}", f"platforms;{ANDROID}"], check=True)
     elif args.command == "watchlist":
         apps = sorted(p.parent.name for p in APPS.glob("*/recipe.toml"))
         print(json.dumps([app for app in apps if "github" in recipe(app)]))

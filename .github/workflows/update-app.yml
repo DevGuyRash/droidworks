@@ -15,7 +15,7 @@ jobs:
     permissions:
       contents: read
     outputs:
-      tag: ${{ steps.patch.outputs.tag }}
+      directory: ${{ steps.patch.outputs.directory }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -25,10 +25,10 @@ jobs:
         env:
           APP: ${{ inputs.app }}
         run: python3 dw.py update "$APP"
-      - if: steps.patch.outputs.tag
+      - if: steps.patch.outputs.directory
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: ${{ steps.patch.outputs.tag }}
+          name: candidate-${{ inputs.app }}
           path: |
             ${{ steps.patch.outputs.directory }}/unsigned.apk
             ${{ steps.patch.outputs.directory }}/receipt.json
@@ -37,28 +37,23 @@ jobs:
 
   publish:
     needs: build
-    if: github.ref == 'refs/heads/main' && needs.build.outputs.tag != ''
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.directory != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
-          name: ${{ needs.build.outputs.tag }}
+          name: candidate-${{ inputs.app }}
+          path: candidate
       - name: Publish a new unsigned candidate once
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          if existing=$(gh release view "$TAG" --json isDraft,assets); then
-            jq -e '.isDraft == false and ([.assets[].name] | sort) == ["receipt.json","unsigned.apk"]' <<< "$existing"
-            echo "Already published $TAG"
-            exit 0
-          fi
-          expected=$(jq -er '.output_sha256' receipt.json)
-          test "$(sha256sum unsigned.apk | cut -d ' ' -f1)" = "$expected"
-          gh release create "$TAG" unsigned.apk receipt.json --target "$GITHUB_SHA" \
-            --prerelease --latest=false --title "$TAG" \
-            --notes "Unsigned candidate. Verify receipt.json and sign locally before installation."
+          APP: ${{ inputs.app }}
+        run: bash .github/scripts/publish.sh

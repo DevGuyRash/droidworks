@@ -44,7 +44,8 @@ class Updates(unittest.TestCase):
         (root / "apps/test").mkdir(parents=True)
         shutil.copy(fixture / "verify.py", root / "apps/test")
         manifest = (fixture / "source/AndroidManifest.xml").read_text()
-        (root / "AndroidManifest.xml").write_text(manifest.replace('versionCode="1"', 'versionCode="2"'))
+        updated = manifest.replace('versionCode="1"', 'versionCode="2"').replace('versionName="1.0"', 'versionName="1.1"')
+        (root / "AndroidManifest.xml").write_text(updated)
         (root / "assets").mkdir()
         # A disposable signing identity for this test only.
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj",
@@ -62,9 +63,13 @@ class Updates(unittest.TestCase):
         (cls.root / "assets/greeting.txt").write_text(text)
         subprocess.run([dw.TOOLS / "aapt2", "link", "-I", dw.PLATFORM, "--manifest",
                         "AndroidManifest.xml", "-A", "assets", "-o", "new.apk"], cwd=cls.root, check=True)
-        subprocess.run([dw.TOOLS / "apksigner", "sign", "--key", "test.pk8", "--cert",
-                        "cert.pem", "--out", "signed.apk", "new.apk"], cwd=cls.root, check=True)
+        cls.sign_apk("new.apk", "signed.apk")
         return (cls.root / "signed.apk").read_bytes()
+
+    @classmethod
+    def sign_apk(cls, original, output):
+        subprocess.run([dw.TOOLS / "apksigner", "sign", "--key", "test.pk8", "--cert",
+                        "cert.pem", "--out", output, original], cwd=cls.root, check=True)
 
     def setUp(self):
         self.directory = self.root / self._testMethodName
@@ -73,7 +78,7 @@ class Updates(unittest.TestCase):
         self.directory.mkdir()
         self.enterContext(patch.object(dw, "APPS", self.root / "apps"))
         self.enterContext(patch.object(dw, "OUTPUT", self.output))
-        self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=str(self.github), GITHUB_SHA="a" * 40))
+        self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=str(self.github)))
         self.enterContext(patch.object(sys, "argv", ["dw.py", "update", "test"]))
         self.apk = self.good
         self.url = "https://github.com/example/app/releases/download/v2/app.apk"
@@ -106,10 +111,14 @@ publish_unsigned = {str(publish).lower()}
         self.configure(publish=True)
         dw.main()
         lines = dict(line.split("=", 1) for line in self.github.read_text().splitlines())
-        self.assertEqual(lines["tag"], f"test-{hashlib.sha256(self.good).hexdigest()[:16]}-aaaaaaaaaaaa")
+        self.assertEqual(set(lines), {"directory"})
         directory = dw.ROOT / lines["directory"]
-        self.assertEqual(json.loads((directory / "receipt.json").read_text())["version_code"], 2)
-        with ZipFile(directory / "unsigned.apk") as archive:
+        receipt = json.loads((directory / "receipt.json").read_text())
+        self.assertEqual((receipt["version_code"], receipt["version"]), (2, "1.1"))
+        signed = self.directory / "signed-result.apk"
+        self.sign_apk(directory / "unsigned.apk", signed)
+        subprocess.run([dw.TOOLS / "apksigner", "verify", signed], check=True)
+        with ZipFile(signed) as archive:
             self.assertEqual(archive.read("assets/greeting.txt"), b"Hello, DroidWorks!\n")
 
     def test_private_check_and_pinned_replay(self):
@@ -126,11 +135,11 @@ publish_unsigned = {str(publish).lower()}
                 dw.main()
         self.assertFalse(self.github.exists())
 
-    def test_unchanged(self):
+    def test_current_pin_can_be_repatched(self):
         self.configure(publish=True, digest=hashlib.sha256(self.good).hexdigest(), code=2)
         dw.main()
-        self.assertFalse(self.github.exists())
-        self.assertEqual(list(self.output.rglob("*.apk")), [])
+        self.assertTrue(self.github.read_text().startswith("directory="))
+        self.assertEqual(len(list(self.output.rglob("unsigned.apk"))), 1)
 
     def test_rejects_untrusted_or_incompatible_updates(self):
         for issue, expected in [
