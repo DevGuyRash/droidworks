@@ -9,7 +9,6 @@
 /input/
 /output/
 /dist/
-/build/
 .gradle/
 local.properties
 
@@ -23,3 +22,12 @@ local.properties
 .env
 .env.*
 !.env.example
+
+# Morphe, Gradle and local verification
+*.mpp
+*.mpe
+*.idsig
+build/
+.kotlin/
+morphe-data/
+__pycache__/
