@@ -1,0 +1,25 @@
+# Android packages
+*.apk
+*.aab
+*.apks
+*.apkm
+*.xapk
+
+# Local inputs and build outputs
+/input/
+/output/
+/dist/
+/build/
+.gradle/
+local.properties
+
+# Signing material and local secrets
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+.env
+.env.*
+!.env.example
