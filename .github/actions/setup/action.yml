@@ -1,0 +1,15 @@
+name: Prepare DroidWorks
+description: Install the same compiler and Android tools for CI and update builds.
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+      with:
+        distribution: temurin
+        java-version: '21'
+    - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      with:
+        gradle-version: '9.9.4'
+        cache-disabled: true
+    - shell: bash
+      run: python3 dw.py install-sdk

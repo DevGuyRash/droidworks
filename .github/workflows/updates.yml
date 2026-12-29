@@ -1,0 +1,42 @@
+name: Check for updates
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: droidworks-updates
+  cancel-in-progress: false
+
+jobs:
+  discover:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      apps: ${{ steps.list.outputs.apps }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: list
+        run: |
+          apps=$(python3 dw.py watchlist)
+          echo "apps=$apps" >> "$GITHUB_OUTPUT"
+          echo "Watching $apps" >> "$GITHUB_STEP_SUMMARY"
+
+  update:
+    needs: discover
+    if: needs.discover.outputs.apps != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.discover.outputs.apps) }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/update-app.yml
+    with:
+      app: ${{ matrix.app }}

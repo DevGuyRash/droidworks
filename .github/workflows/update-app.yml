@@ -1,0 +1,59 @@
+name: Verify one upstream update
+on:
+  workflow_call:
+    inputs:
+      app:
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    outputs:
+      directory: ${{ steps.patch.outputs.directory }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - id: patch
+        env:
+          APP: ${{ inputs.app }}
+        run: python3 dw.py update "$APP"
+      - if: steps.patch.outputs.directory
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: candidate-${{ inputs.app }}
+          path: |
+            ${{ steps.patch.outputs.directory }}/unsigned.apk
+            ${{ steps.patch.outputs.directory }}/receipt.json
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    needs: build
+    if: github.ref == 'refs/heads/main' && needs.build.outputs.directory != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: candidate-${{ inputs.app }}
+          path: candidate
+      - name: Publish a new unsigned candidate once
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          APP: ${{ inputs.app }}
+        run: bash .github/scripts/publish.sh

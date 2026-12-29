@@ -1,0 +1,166 @@
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+from zipfile import ZipFile
+
+import dw
+
+
+class Pipeline(unittest.TestCase):
+    def test_fixture_cli(self):
+        result = subprocess.check_output(
+            [sys.executable, dw.ROOT / "dw.py", "build", "fixture"], text=True
+        )
+        print(result)
+        directory = Path(result.splitlines()[-1])
+        apk = directory / "unsigned.apk"
+        receipt = json.loads((directory / "receipt.json").read_text())
+        self.assertEqual(receipt["output_sha256"], hashlib.sha256(apk.read_bytes()).hexdigest())
+        self.assertEqual(receipt["patches"], ["Mark DroidWorks fixture"])
+        self.assertEqual(receipt["package"], "dev.droidworks.fixture")
+        with ZipFile(apk) as archive:
+            self.assertEqual(archive.read("assets/greeting.txt"), b"Hello, DroidWorks!\n")
+        self.assertEqual(sorted(p.name for p in directory.iterdir()), ["receipt.json", "unsigned.apk"])
+
+
+class Updates(unittest.TestCase):
+    """Host a new signed upstream APK in memory. Only the network is simulated."""
+
+    @classmethod
+    def setUpClass(cls):
+        dw.desktop()
+        tmp = tempfile.TemporaryDirectory(dir=dw.ROOT / "build")
+        cls.addClassCleanup(tmp.cleanup)
+        cls.root = root = Path(tmp.name)
+        fixture = dw.APPS / "fixture"
+        (root / "apps/test").mkdir(parents=True)
+        shutil.copy(fixture / "verify.py", root / "apps/test")
+        manifest = (fixture / "source/AndroidManifest.xml").read_text()
+        updated = manifest.replace('versionCode="1"', 'versionCode="2"').replace('versionName="1.0"', 'versionName="1.1"')
+        (root / "AndroidManifest.xml").write_text(updated)
+        (root / "assets").mkdir()
+        # A disposable signing identity for this test only.
+        subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj",
+                        "/CN=Fixture", "-out", "cert.pem", "-keyout", "key.pem"],
+                       cwd=root, check=True, stderr=subprocess.DEVNULL)
+        subprocess.run(["openssl", "pkcs8", "-topk8", "-nocrypt", "-in", "key.pem",
+                        "-outform", "DER", "-out", "test.pk8"], cwd=root, check=True)
+        cert = subprocess.check_output(["openssl", "x509", "-in", "cert.pem", "-outform", "DER"], cwd=root)
+        cls.signer = hashlib.sha256(cert).hexdigest()
+        cls.good = cls.sign("Hello, Android!\n")
+        cls.drift = cls.sign("Changed by upstream\n")
+
+    @classmethod
+    def sign(cls, text):
+        (cls.root / "assets/greeting.txt").write_text(text)
+        subprocess.run([dw.TOOLS / "aapt2", "link", "-I", dw.PLATFORM, "--manifest",
+                        "AndroidManifest.xml", "-A", "assets", "-o", "new.apk"], cwd=cls.root, check=True)
+        cls.sign_apk("new.apk", "signed.apk")
+        return (cls.root / "signed.apk").read_bytes()
+
+    @classmethod
+    def sign_apk(cls, original, output):
+        subprocess.run([dw.TOOLS / "apksigner", "sign", "--key", "test.pk8", "--cert",
+                        "cert.pem", "--out", output, original], cwd=cls.root, check=True)
+
+    def setUp(self):
+        self.directory = self.root / self._testMethodName
+        self.output = self.directory / "output"
+        self.github = self.directory / "github"
+        self.directory.mkdir()
+        self.enterContext(patch.object(dw, "APPS", self.root / "apps"))
+        self.enterContext(patch.object(dw, "OUTPUT", self.output))
+        self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=str(self.github)))
+        self.enterContext(patch.object(sys, "argv", ["dw.py", "update", "test"]))
+        self.apk = self.good
+        self.url = "https://github.com/example/app/releases/download/v2/app.apk"
+        self.asset = dict(name="app.apk", browser_download_url=self.url)
+        self.assets = [self.asset]
+        self.enterContext(patch("urllib.request.urlopen", side_effect=self.fetch))
+        self.configure()
+
+    def configure(self, publish=False, signer=None, code=1, digest="0" * 64):
+        (self.root / "apps/test/recipe.toml").write_text(f"""
+package = "dev.droidworks.fixture"
+patches = ["Mark DroidWorks fixture"]
+sha256 = "{digest}"
+[github]
+repo = "example/app"
+asset = "*.apk"
+version_code = {code}
+signer = "{signer or self.signer}"
+publish_unsigned = {str(publish).lower()}
+""")
+
+    def fetch(self, url, timeout):
+        if url == self.url:
+            return io.BytesIO(self.apk)
+        self.assertEqual(url, "https://api.github.com/repos/example/app/releases/latest")
+        self.asset.setdefault("digest", "sha256:" + hashlib.sha256(self.apk).hexdigest())
+        return io.BytesIO(json.dumps(dict(assets=self.assets)).encode())
+
+    def test_public_candidate(self):
+        self.configure(publish=True)
+        dw.main()
+        lines = dict(line.split("=", 1) for line in self.github.read_text().splitlines())
+        self.assertEqual(set(lines), {"directory"})
+        directory = dw.ROOT / lines["directory"]
+        receipt = json.loads((directory / "receipt.json").read_text())
+        self.assertEqual((receipt["version_code"], receipt["version"]), (2, "1.1"))
+        signed = self.directory / "signed-result.apk"
+        self.sign_apk(directory / "unsigned.apk", signed)
+        subprocess.run([dw.TOOLS / "apksigner", "verify", signed], check=True)
+        with ZipFile(signed) as archive:
+            self.assertEqual(archive.read("assets/greeting.txt"), b"Hello, DroidWorks!\n")
+
+    def test_private_check_and_pinned_replay(self):
+        dw.main()
+        self.assertFalse(self.github.exists())
+        self.assertEqual(len(list(self.output.rglob("unsigned.apk"))), 1)
+        self.configure(digest=hashlib.sha256(self.good).hexdigest(), code=2)
+        apk = self.directory / "local.apk"
+        apk.write_bytes(self.good)
+        with patch.object(sys, "argv", ["dw.py", "build", "test", "--apk", str(apk)]):
+            dw.main()
+            apk.write_bytes(self.drift)
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                dw.main()
+        self.assertFalse(self.github.exists())
+
+    def test_current_pin_can_be_repatched(self):
+        self.configure(publish=True, digest=hashlib.sha256(self.good).hexdigest(), code=2)
+        dw.main()
+        self.assertTrue(self.github.read_text().startswith("directory="))
+        self.assertEqual(len(list(self.output.rglob("unsigned.apk"))), 1)
+
+    def test_rejects_untrusted_or_incompatible_updates(self):
+        for issue, expected in [
+            ("ambiguous", "one matching"), ("digest", "SHA-256 mismatch"),
+            ("signer", "certificate"), ("downgrade", "above the pinned"),
+        ]:
+            with self.subTest(issue=issue):
+                self.asset.pop("digest", None)
+                self.assets = [self.asset] * (2 if issue == "ambiguous" else 1)
+                if issue == "digest":
+                    self.asset["digest"] = "sha256:" + "f" * 64
+                self.configure(True, signer="0" * 64 if issue == "signer" else None,
+                               code=3 if issue == "downgrade" else 1)
+                with self.assertRaisesRegex(ValueError, expected):
+                    dw.main()
+                self.assertFalse(self.github.exists())
+        self.apk = self.drift
+        self.asset.pop("digest", None)
+        self.configure(publish=True)
+        with self.assertRaises(subprocess.CalledProcessError) as error:
+            dw.main()
+        self.assertIn("patch", error.exception.cmd)
+        self.assertFalse(self.github.exists())
+        self.assertEqual(list(self.output.rglob("*.apk")), [])

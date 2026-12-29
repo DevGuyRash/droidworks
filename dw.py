@@ -1,0 +1,217 @@
+"""Build and verify one DroidWorks APK, locally or on a clean CI runner."""
+import argparse
+import fnmatch
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+import urllib.request
+
+ROOT = Path(__file__).resolve().parent
+APPS = ROOT / "apps"
+OUTPUT = ROOT / "output"
+DESKTOP = "2.9.0"
+DESKTOP_SHA = "3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd"
+SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk"))
+BUILD_TOOLS = "37.0.0"
+ANDROID = "android-37.0"
+TOOLS = SDK / "build-tools" / BUILD_TOOLS
+PLATFORM = SDK / "platforms" / ANDROID / "android.jar"
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def sha(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def recipe(app):
+    require(re.fullmatch("[a-z][a-z0-9-]*", app), "Invalid app ID")
+    folder = APPS / app
+    data = tomllib.loads((folder / "recipe.toml").read_text())
+    fields = {"package", "patches"}
+    if app != "fixture":
+        fields.add("sha256")
+        require(re.fullmatch("[0-9a-f]{64}", data["sha256"]), "Invalid APK digest")
+        if "github" in data:
+            fields.add("github")
+            source = data["github"]
+            require(set(source) == {"repo", "asset", "signer", "version_code", "publish_unsigned"},
+                    "Invalid github fields")
+            require(re.fullmatch(r"[\w.-]+/[\w.-]+", source["repo"]), "Invalid GitHub repository")
+            require(re.fullmatch("[0-9a-f]{64}", source["signer"]), "Invalid signer digest")
+            require(source["asset"].endswith(".apk"), "Specify a standalone APK pattern")
+            require(type(source["version_code"]) is int and source["version_code"] > 0,
+                    "Invalid baseline version code")
+            require(type(source["publish_unsigned"]) is bool, "Expected a publication boolean")
+    require(set(data) == fields, f"Invalid fields in {app}/recipe.toml")
+    require(re.fullmatch(r"[\w]+(?:\.[\w]+)+", data["package"]), "Invalid package")
+    names = data["patches"]
+    require(isinstance(names, list) and names and all(isinstance(n, str) and n.strip() for n in names)
+            and len(set(names)) == len(names), "Expected distinct patch names")
+    require((folder / "verify.py").is_file(), f"Missing acceptance check for {app}")
+    return data
+
+
+def download(url, path, digest):
+    with urllib.request.urlopen(url, timeout=90) as response, path.open("wb") as out:
+        shutil.copyfileobj(response, out)
+    require(sha(path) == digest, f"SHA-256 mismatch for {path.name}")
+
+
+def desktop():
+    name = f"morphe-desktop-{DESKTOP}-all.jar"
+    path = ROOT / "build" / name
+    path.parent.mkdir(exist_ok=True)
+    if not path.exists():
+        with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+            jar = Path(tmp) / name
+            download(f"https://github.com/MorpheApp/morphe-desktop/releases/download/v{DESKTOP}/{name}",
+                     jar, DESKTOP_SHA)
+            jar.replace(path)
+    require(sha(path) == DESKTOP_SHA, f"Remove corrupt cache file {path}")
+    return path
+
+
+def latest(source):
+    repo = source["repo"]
+    with urllib.request.urlopen(f"https://api.github.com/repos/{repo}/releases/latest", timeout=30) as r:
+        release = json.load(r)
+    matches = [a for a in release["assets"] if fnmatch.fnmatchcase(a["name"], source["asset"])]
+    require(len(matches) == 1, f"Expected one matching APK from {repo}, got {len(matches)}")
+    asset = matches[0]
+    url = asset["browser_download_url"]
+    require(url.startswith(f"https://github.com/{repo}/releases/download/"), "Unexpected asset URL")
+    require(re.fullmatch("sha256:[0-9a-f]{64}", asset.get("digest") or ""), "Missing GitHub digest")
+    return url, asset["digest"][7:]
+
+
+def identity(apk):
+    badging = subprocess.check_output([TOOLS / "aapt2", "dump", "badging", apk], text=True)
+    match = re.search(r"^package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'(.*)$",
+                      badging, re.MULTILINE)
+    require(match and "split=" not in match[4], "Expected a standalone APK with version information")
+    return match[1], int(match[2]), match[3]
+
+
+def check_publisher(apk, expected):
+    certs = subprocess.check_output([TOOLS / "apksigner", "verify", "--print-certs", apk], text=True)
+    # Build Tools 37 reports e.g. "V3.0 Signer:" instead of "Signer #1".
+    observed = re.findall(r"^(?:V[\d.]+ )?Signer(?: #\d+)?:? certificate SHA-256 digest: ([0-9a-f]+)$",
+                          certs, re.MULTILINE)
+    require(set(observed) == {expected}, "Unexpected APK signing certificate")
+
+
+def patch(app, data, original, work):
+    package, code, version = identity(original)
+    require(package == data["package"], "Wrong package")
+    if "github" in data:
+        source = data["github"]
+        check_publisher(original, source["signer"])
+        if sha(original) == data["sha256"]:
+            require(code == source["version_code"], "Wrong baseline version code")
+        else:
+            require(code > source["version_code"], "Expected an update above the pinned version")
+
+    subprocess.run(["gradle", "-q", "--max-workers=2", ":patches:jar"], cwd=ROOT, check=True)
+    bundle = work / "droidworks.mpp"
+    shutil.copyfile(ROOT / "patches/build/libs/droidworks.mpp", bundle)
+    result = work / "result.json"
+    output = work / "unsigned.apk"
+    subprocess.run(["java", "-jar", desktop(), "patch", "-p", bundle, "--exclusive",
+                    *[f"--enable={name}" for name in data["patches"]],
+                    "--validate", "--unsigned", "--save-original=OFF",
+                    "-r", result, "-o", output, original],
+                   cwd=work, env=dict(os.environ, MORPHE_DATA_DIR=str(work / "data")), check=True)
+    report = json.loads(result.read_text())
+    require(report["success"] is True and report["failedPatches"] == []
+            and sorted(report["appliedPatches"]) == sorted(data["patches"])
+            and report["packageName"] == package and report["packageVersion"] == version,
+            "Morphe did not apply the selected patches cleanly")
+    require(identity(output) == (package, code, version), "APK identity changed")
+    subprocess.run([sys.executable, APPS / app / "verify.py", original, output], check=True)
+
+    receipt = dict(package=package, version=version, version_code=code,
+                   patches=report["appliedPatches"], desktop=DESKTOP, desktop_sha256=DESKTOP_SHA,
+                   bundle_sha256=sha(bundle), input_sha256=sha(original), output_sha256=sha(output))
+    ready = work / "ready"
+    ready.mkdir()
+    output.rename(ready / "unsigned.apk")
+    (ready / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n")
+    return ready
+
+
+def build(app, apk=None, update=False):
+    data = recipe(app)
+    dest = OUTPUT / app
+    dest.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dest) as tmp:
+        work = Path(tmp)
+        original = work / "input.apk"
+        if update:
+            source = data["github"]
+            url, digest = latest(source)
+            print(f"{app} is current" if digest == data["sha256"] else f"New release for {app}")
+            download(url, original, digest)
+        elif app == "fixture":
+            require(apk is None, "Fixture input is built from source")
+            src = APPS / app / "source"
+            subprocess.run([TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest",
+                            src / "AndroidManifest.xml", "-A", src / "assets", "-o", original],
+                           check=True)
+        else:
+            require(apk, "Provide --apk for the pinned build")
+            shutil.copyfile(apk, original)
+            require(sha(original) == data["sha256"], "Wrong input SHA-256")
+
+        ready = patch(app, data, original, work)
+        target = dest / sha(ready / "receipt.json")
+        if target.exists():
+            require(all(sha(target / f.name) == sha(f) for f in ready.iterdir()),
+                    "An existing build differs from its receipt")
+        else:
+            ready.rename(target)
+        print(target)
+        if update and source["publish_unsigned"] and "GITHUB_OUTPUT" in os.environ:
+            with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+                print(f"directory={target.relative_to(ROOT)}", file=out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("install-sdk", help="Install the pinned platform and build tools with sdkmanager")
+    commands.add_parser("watchlist")
+    local = commands.add_parser("build")
+    local.add_argument("app")
+    local.add_argument("--apk", type=Path)
+    commands.add_parser("update").add_argument("app")
+    args = parser.parse_args()
+    if args.command == "install-sdk":
+        manager = SDK / "cmdline-tools/latest/bin/sdkmanager"
+        subprocess.run([manager if manager.is_file() else "sdkmanager",
+                        f"build-tools;{BUILD_TOOLS}", f"platforms;{ANDROID}"], check=True)
+    elif args.command == "watchlist":
+        apps = sorted(p.parent.name for p in APPS.glob("*/recipe.toml"))
+        print(json.dumps([app for app in apps if "github" in recipe(app)]))
+    elif args.command == "update":
+        build(args.app, update=True)
+    else:
+        build(args.app, args.apk)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, TypeError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+        sys.exit(f"DroidWorks failed — {exc}")
