@@ -1,8 +1,6 @@
 name: Preview dependency updates
 on:
   workflow_dispatch:
-  pull_request:
-    paths: [.github/workflows/renovate.yml]
 
 permissions:
   contents: read
@@ -11,4 +9,4 @@ permissions:
 
 jobs:
   renovate:
-    uses: FutureDevGuys/.github/.github/workflows/renovate-repository.yml@bb60d82408915c35d39ea9b93e2037c13b675e00 # main
+    uses: FutureDevGuys/.github/.github/workflows/renovate-repository.yml@8614ea0f6b86d5143171b47d2159a0c3f02d03d1 # main
