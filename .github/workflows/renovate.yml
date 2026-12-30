@@ -1,0 +1,12 @@
+name: Preview dependency updates
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  renovate:
+    uses: FutureDevGuys/.github/.github/workflows/renovate-repository.yml@8614ea0f6b86d5143171b47d2159a0c3f02d03d1 # main

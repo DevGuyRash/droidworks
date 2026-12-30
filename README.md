@@ -34,3 +34,7 @@ The last command requires an opted-in GitHub source. [Checks](.github/workflows/
 To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.example.toml) to the Git-ignored `droidworks.local.toml` at the repo root. After adding the example reader recipe and setting its path, run `python3 dw.py build reader`. An explicit `--apk` takes precedence. Only local builds without `--apk` consult this file. Fixture builds, updates, digest checks and publication policy stay independent of local preferences. Keep credentials out of it.
 
 **Publication is public.** Only enable it for a specific app when you have permission to redistribute modified builds. The default local path keeps packages on your machine. Public GitHub Actions logs and artifacts are unsuitable for private inputs. Releases are unsigned candidates that require separate signing.
+
+## Tool updates
+
+Run [Preview dependency updates](.github/workflows/renovate.yml) manually to see how many dependencies Renovate finds and how many PRs it would open using the shared FutureDevGuys preset. This read-only check is separate from daily APK updates. It needs no bot secret or 1Password account. Review changes with the fixture before accepting them. The Gradle catalog ties the Morphe patcher version to its Maven coordinate. The Smali commit in `gradle/libs.versions.toml` still needs manual review. Update the Morphe Desktop version and SHA-256 together in `dw.py`.
