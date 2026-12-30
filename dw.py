@@ -157,13 +157,18 @@ def local_apk(app):
         settings = tomllib.loads(LOCAL.read_text(encoding="utf-8"))
     except FileNotFoundError:
         settings = {}
+    except (ValueError, OSError) as error:
+        raise ValueError(f"Cannot read {LOCAL.name}: {error}") from None
     inputs = settings.get("inputs", {})
     require(settings.keys() <= {"inputs"} and isinstance(inputs, dict),
             f"Only an [inputs] table is supported in {LOCAL.name}")
     path = inputs.get(app)
     require(isinstance(path, str) and path.strip(),
             f"Provide --apk or set inputs.{app} in {LOCAL.name}")
-    return LOCAL.parent / Path(path).expanduser()
+    try:
+        return LOCAL.parent / Path(path).expanduser()
+    except RuntimeError as error:
+        raise ValueError(f"Invalid inputs.{app} in {LOCAL.name}: {error}") from None
 
 
 def build(app, apk=None, update=False):

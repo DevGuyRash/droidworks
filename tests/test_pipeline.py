@@ -153,9 +153,10 @@ publish_unsigned = {str(publish).lower()}
                 dw.main()
             with patch.object(sys, "argv", ["dw.py", "build", "test", "--apk", str(apk)]):
                 dw.main()
-            dw.LOCAL.write_text('publish_unsigned = true\n')
-            with self.assertRaisesRegex(ValueError, "inputs"):
-                dw.main()
+            for invalid in ("[broken", "publish_unsigned = true", 'inputs.test = "~no!such!user/test.apk"'):
+                dw.LOCAL.write_text(invalid)
+                with self.assertRaisesRegex(ValueError, dw.LOCAL.name):
+                    dw.main()
         self.assertFalse(self.github.exists())
 
     def test_current_pin_can_be_repatched(self):
