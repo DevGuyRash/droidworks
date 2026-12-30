@@ -16,6 +16,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parent
 APPS = ROOT / "apps"
 OUTPUT = ROOT / "output"
+LOCAL = ROOT / "droidworks.local.toml"
 DESKTOP = "2.9.0"
 DESKTOP_SHA = "3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd"
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk"))
@@ -151,6 +152,25 @@ def patch(app, data, original, work):
     return ready
 
 
+def local_apk(app):
+    try:
+        settings = tomllib.loads(LOCAL.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        settings = {}
+    except (ValueError, OSError) as error:
+        raise ValueError(f"Cannot read {LOCAL.name}: {error}") from None
+    inputs = settings.get("inputs", {})
+    require(settings.keys() <= {"inputs"} and isinstance(inputs, dict),
+            f"Only an [inputs] table is supported in {LOCAL.name}")
+    path = inputs.get(app)
+    require(isinstance(path, str) and path.strip(),
+            f"Provide --apk or set inputs.{app} in {LOCAL.name}")
+    try:
+        return LOCAL.parent / Path(path).expanduser()
+    except RuntimeError as error:
+        raise ValueError(f"Invalid inputs.{app} in {LOCAL.name}: {error}") from None
+
+
 def build(app, apk=None, update=False):
     data = recipe(app)
     dest = OUTPUT / app
@@ -170,8 +190,7 @@ def build(app, apk=None, update=False):
                             src / "AndroidManifest.xml", "-A", src / "assets", "-o", original],
                            check=True)
         else:
-            require(apk, "Provide --apk for the pinned build")
-            shutil.copyfile(apk, original)
+            shutil.copyfile(apk if apk is not None else local_apk(app), original)
             require(sha(original) == data["sha256"], "Wrong input SHA-256")
 
         ready = patch(app, data, original, work)
@@ -194,7 +213,7 @@ def main():
     commands.add_parser("watchlist")
     local = commands.add_parser("build")
     local.add_argument("app")
-    local.add_argument("--apk", type=Path)
+    local.add_argument("--apk", type=Path, help=f"Original APK, overriding {LOCAL.name}")
     commands.add_parser("update").add_argument("app")
     args = parser.parse_args()
     if args.command == "install-sdk":

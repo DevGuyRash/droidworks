@@ -4,6 +4,8 @@ DroidWorks keeps Morphe patch source, recipes and acceptance checks for Android 
 
 ## Try a complete build
 
+You can contribute from a fresh clone. Building the fixture and running the tests require no 1Password account, GitHub login, private repository or personal signing key. The tests generate disposable signing keys. No local configuration is required.
+
 Use Linux, Python 3.11+, JDK 21, Gradle 9.9.4, OpenSSL, Git, Bash, jq and Android SDK command-line tools. Set `ANDROID_HOME` to your SDK (the local default is `~/Android/Sdk`). Put the JDK, Gradle and `sdkmanager` on PATH. The install step is only needed if the pinned SDK packages are missing.
 
 ```sh
@@ -13,7 +15,7 @@ python3 -m unittest discover -s tests -v
 bash tests/test_publish.sh
 ```
 
-The first build fetches the [Morphe Desktop CLI](https://github.com/MorpheApp/morphe-desktop/blob/v2.9.0/docs/documentation.md) and checks its SHA-256 before use. Gradle resolves the [official patches plugin](https://github.com/MorpheApp/morphe-patches-gradle-plugin) and compiles the desktop bundle at `patches/build/libs/droidworks.mpp`. Morphe changes the greeting in the APK to “Hello, DroidWorks!” and the verifier checks the result against the original. No emulator, account or phone is needed.
+The first build fetches the [Morphe Desktop CLI](https://github.com/MorpheApp/morphe-desktop/blob/v2.9.0/docs/documentation.md) and checks its SHA-256 before use. Gradle resolves the [official patches plugin](https://github.com/MorpheApp/morphe-patches-gradle-plugin) and compiles the desktop bundle at `patches/build/libs/droidworks.mpp`. Morphe changes the greeting in the APK to “Hello, DroidWorks!” and the verifier checks the result against the original. No emulator or phone is needed.
 
 A successful build prints an `output/<app>/<receipt-hash>/` directory containing `unsigned.apk` and `receipt.json`. The receipt records the input, patch bundle, CLI and output hashes, selected patches and Android identity. Tool timestamps can change hashes across rebuilds. A failed build leaves prior outputs intact. Only use the directory printed by a successful command.
 
@@ -28,5 +30,7 @@ python3 dw.py update reader
 ```
 
 The last command requires an opted-in GitHub source. [Checks](.github/workflows/check.yml) run the fixture and update tests on pull requests and main. [Updates](.github/workflows/updates.yml) check configured apps daily and on manual dispatch. The watchlist starts empty. The release test runs the publication script with a stand-in for the GitHub CLI.
+
+To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.example.toml) to the Git-ignored `droidworks.local.toml` at the repo root. After adding the example reader recipe and setting its path, run `python3 dw.py build reader`. An explicit `--apk` takes precedence. Only local builds without `--apk` consult this file. Fixture builds, updates, digest checks and publication policy stay independent of local preferences. Keep credentials out of it.
 
 **Publication is public.** Only enable it for a specific app when you have permission to redistribute modified builds. The default local path keeps packages on your machine. Public GitHub Actions logs and artifacts are unsuitable for private inputs. Releases are unsigned candidates that require separate signing.
