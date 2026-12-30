@@ -7,6 +7,7 @@
 
 # Local inputs and build outputs
 /input/
+/droidworks.local.toml
 /output/
 /dist/
 .gradle/

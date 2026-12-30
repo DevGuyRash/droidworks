@@ -78,6 +78,7 @@ class Updates(unittest.TestCase):
         self.directory.mkdir()
         self.enterContext(patch.object(dw, "APPS", self.root / "apps"))
         self.enterContext(patch.object(dw, "OUTPUT", self.output))
+        self.enterContext(patch.object(dw, "LOCAL", self.directory / "droidworks.local.toml"))
         self.enterContext(patch.dict(os.environ, GITHUB_OUTPUT=str(self.github)))
         self.enterContext(patch.object(sys, "argv", ["dw.py", "update", "test"]))
         self.apk = self.good
@@ -135,7 +136,30 @@ publish_unsigned = {str(publish).lower()}
                 dw.main()
         self.assertFalse(self.github.exists())
 
+    def test_local_input_and_explicit_override(self):
+        self.configure(digest=hashlib.sha256(self.good).hexdigest(), code=2)
+        apk = self.directory / "my original.apk"
+        apk.write_bytes(self.good)
+        with patch.object(sys, "argv", ["dw.py", "build", "test"]):
+            with self.assertRaisesRegex(ValueError, "--apk"):
+                dw.main()
+            dw.LOCAL.write_text('[inputs]\ntest = "my original.apk"\n')
+            dw.main()
+            with ZipFile(next(self.output.rglob("unsigned.apk"))) as archive:
+                self.assertEqual(archive.read("assets/greeting.txt"), b"Hello, DroidWorks!\n")
+            dw.LOCAL.write_text('[inputs]\ntest = "other.apk"\n')
+            (self.directory / "other.apk").write_bytes(self.drift)
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                dw.main()
+            with patch.object(sys, "argv", ["dw.py", "build", "test", "--apk", str(apk)]):
+                dw.main()
+            dw.LOCAL.write_text('publish_unsigned = true\n')
+            with self.assertRaisesRegex(ValueError, "inputs"):
+                dw.main()
+        self.assertFalse(self.github.exists())
+
     def test_current_pin_can_be_repatched(self):
+        dw.LOCAL.write_text("invalid local syntax")
         self.configure(publish=True, digest=hashlib.sha256(self.good).hexdigest(), code=2)
         dw.main()
         self.assertTrue(self.github.read_text().startswith("directory="))

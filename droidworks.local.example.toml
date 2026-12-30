@@ -1,0 +1,4 @@
+# Copy to droidworks.local.toml and map recipe IDs to your original APKs.
+# Relative paths start at the repository root. Absolute and ~/ paths work too.
+[inputs]
+reader = "input/reader.apk"
