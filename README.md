@@ -6,7 +6,7 @@ DroidWorks keeps Morphe patch source, recipes and acceptance checks for Android 
 
 You can contribute from a fresh clone. Building the fixture and running the tests require no 1Password account, GitHub login, private repository or personal signing key. The tests generate disposable signing keys. No local configuration is required.
 
-Use Linux, Python 3.11+, JDK 21, Gradle 9.9.4, OpenSSL, Git, Bash, jq and Android SDK command-line tools. Set `ANDROID_HOME` to your SDK (the local default is `~/Android/Sdk`). Put the JDK, Gradle and `sdkmanager` on PATH. The install step is only needed if the pinned SDK packages are missing.
+Use Linux, Python 3.11+, JDK 21, Gradle 9.9.4, OpenSSL, age 1.4+, Git, Bash, jq and Android SDK command-line tools. Set `ANDROID_HOME` to your SDK (the local default is `~/Android/Sdk`). Put the JDK, Gradle and `sdkmanager` on PATH. The install step is only needed if the pinned SDK packages are missing.
 
 ```sh
 python3 dw.py install-sdk
@@ -33,8 +33,10 @@ The last command requires an opted-in GitHub source. [Checks](.github/workflows/
 
 To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.example.toml) to the Git-ignored `droidworks.local.toml` at the repo root. After adding the example reader recipe and setting its path, run `python3 dw.py build reader`. An explicit `--apk` takes precedence. Only local builds without `--apk` consult this file. Fixture builds, updates, digest checks and publication policy stay independent of local preferences. Keep credentials out of it.
 
-**Publication is public.** Only enable it for a specific app when you have permission to redistribute modified builds. The default local path keeps packages on your machine. Public GitHub Actions logs and artifacts are unsuitable for private inputs. Releases are unsigned candidates that require separate signing.
+Public Actions logs and app identifiers are visible to everyone. Keep confidential inputs local. [Sealed delivery](docs/apps.md#sealed-delivery) encrypts the verified APK and receipt before they leave the runner. Only enable unsigned public distribution when permitted.
 
 ## Tool updates
 
-Run [Preview dependency updates](.github/workflows/renovate.yml) manually to see how many dependencies Renovate finds and how many PRs it would open using the shared FutureDevGuys preset. This read-only check is separate from daily APK updates. It needs no bot secret or 1Password account. Review changes with the fixture before accepting them. The Gradle catalog ties the Morphe patcher version to its Maven coordinate. The Smali commit in `gradle/libs.versions.toml` still needs manual review. Update the Morphe Desktop version and SHA-256 together in `dw.py`.
+[Dependency updates](.github/workflows/renovate.yml) proposes changes weekly. Manual runs preview by default. Select **Open pull requests** for a live pass. The reusable FutureDevGuys runner uses the repository's short-lived Actions token and shared policy. Enable Issues and GitHub’s Actions pull request setting in a fork to use the writer. GitHub can require approval to run CI on bot PRs. Workflow files need separate review and updates because the built-in token cannot write them.
+
+[Renovate](renovate.json) tracks the Desktop release tag and JAR digest together in [tools.toml](tools.toml) and watches MorpheApp/smali main for the Gradle catalog’s short commit pin. The catalog also names the patcher’s Maven coordinate. Check the fixture and upstream compatibility before accepting updates. A tool PR never authorizes signing by itself.

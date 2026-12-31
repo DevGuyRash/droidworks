@@ -2,6 +2,8 @@ import hashlib
 import io
 import json
 import os
+import re
+import tomllib
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,6 +17,19 @@ import dw
 
 
 class Pipeline(unittest.TestCase):
+    def test_tool_pins(self):
+        managers = json.loads((dw.ROOT / "renovate.json").read_text())["customManagers"]
+        desktop, smali = managers
+        def captures(manager, path):
+            expression = manager["matchStrings"][0].replace("(?<", "(?P<")
+            return re.search(expression, (dw.ROOT / path).read_text()).groupdict()
+
+        self.assertEqual(captures(desktop, "tools.toml"),
+                         {"currentValue": "v" + dw.DESKTOP, "currentDigest": dw.DESKTOP_SHA})
+        catalog = dw.ROOT / "gradle/libs.versions.toml"
+        short = tomllib.loads(catalog.read_text())["versions"]["smali"]
+        self.assertEqual(short, captures(smali, catalog)["currentDigest"][:10])
+
     def test_fixture_cli(self):
         result = subprocess.check_output(
             [sys.executable, dw.ROOT / "dw.py", "build", "fixture"], text=True

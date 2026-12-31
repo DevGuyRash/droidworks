@@ -1,0 +1,43 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tools\\.toml$/"
+      ],
+      "matchStrings": [
+        "\\[desktop\\]\\s+tag = \"(?<currentValue>v[^\"]+)\"\\s+sha256 = \"(?<currentDigest>[a-f0-9]{64})\""
+      ],
+      "depNameTemplate": "MorpheApp/morphe-desktop",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver-coerced"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^gradle/libs\\.versions\\.toml$/"
+      ],
+      "matchStrings": [
+        "smali = \"[a-f0-9]{10}\" # (?<currentDigest>[a-f0-9]{40})"
+      ],
+      "depNameTemplate": "MorpheApp/smali",
+      "packageNameTemplate": "https://github.com/MorpheApp/smali",
+      "datasourceTemplate": "git-refs",
+      "currentValueTemplate": "main",
+      "autoReplaceStringTemplate": "smali = \"{{{replace '[0-9a-f]{30}$' '' newDigest}}}\" # {{{newDigest}}}"
+    }
+  ],
+  "packageRules": [
+    {
+      "matchDepNames": [
+        "MorpheApp/smali",
+        "MorpheApp/morphe-desktop"
+      ],
+      "addLabels": [
+        "manual-review"
+      ],
+      "automerge": false
+    }
+  ]
+}

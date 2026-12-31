@@ -1,6 +1,6 @@
 [versions]
 morphe-patcher = "2.9.2"
-smali = "a68ae1212f"
+smali = "a68ae1212f" # a68ae1212f05b36b47c7dd6c2deac2afe55a0958
 
 [libraries]
 morphe-patcher = { module = "io.github.morpheapp:morphe-patcher", version.ref = "morphe-patcher" }

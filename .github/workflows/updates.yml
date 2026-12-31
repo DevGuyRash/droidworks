@@ -3,6 +3,11 @@ on:
   schedule:
     - cron: '23 5 * * *'
   workflow_dispatch:
+    inputs:
+      fixture:
+        description: Only prepare the sealed test APK
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -23,8 +28,11 @@ jobs:
         with:
           persist-credentials: false
       - id: list
+        env:
+          FIXTURE: ${{ inputs.fixture }}
         run: |
           apps=$(python3 dw.py watchlist)
+          if [[ "$FIXTURE" == true ]]; then apps='["fixture"]'; fi
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
           echo "Watching $apps" >> "$GITHUB_STEP_SUMMARY"
 
@@ -37,6 +45,8 @@ jobs:
         app: ${{ fromJSON(needs.discover.outputs.apps) }}
     permissions:
       contents: write
+      attestations: write
+      id-token: write
     uses: ./.github/workflows/update-app.yml
     with:
       app: ${{ matrix.app }}

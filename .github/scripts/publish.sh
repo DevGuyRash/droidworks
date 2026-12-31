@@ -11,7 +11,7 @@ check_pair() {
 check_pair candidate
 input=$(jq -er '.input_sha256' candidate/receipt.json)
 # Tree IDs work on a shallow checkout and ignore unrelated app and README edits.
-source_id=$(git ls-tree HEAD -- "apps/$APP" dw.py gradle gradle.properties patches/build.gradle.kts settings.gradle.kts | sha256sum)
+source_id=$(git ls-tree HEAD -- "apps/$APP" dw.py tools.toml gradle gradle.properties patches/build.gradle.kts settings.gradle.kts | sha256sum)
 TAG="$APP-${input:0:16}-${source_id:0:12}"
 
 if existing=$(gh release view "$TAG" --json isDraft,isPrerelease,assets); then
