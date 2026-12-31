@@ -1,0 +1,56 @@
+name: Merge eligible dependency updates
+on:
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+  schedule:
+    - cron: '47 10 * * *'
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Report decisions without merging or requesting a rebase
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: dependency-merge
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       startsWith(github.event.workflow_run.head_branch, 'renovate/'))
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      checks: read
+      statuses: read
+    uses: FutureDevGuys/.github/.github/workflows/automerge-repository.yml@f659c882577de65ae692c93c96d385dfee6cde73 # main
+    with:
+      required-check: verify
+      dry-run: ${{ inputs.dry-run || false }}
+
+  recheck:
+    needs: merge
+    if: needs.merge.outputs.merged-sha != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED: ${{ needs.merge.outputs.merged-sha }}
+        run: |
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [[ "$tip" == "$MERGED" ]]; then
+            gh workflow run check.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
