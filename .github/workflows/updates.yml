@@ -4,6 +4,9 @@ on:
     - cron: '23 5 * * *'
   workflow_dispatch:
     inputs:
+      app:
+        description: App ID, public-demo or fixture. Leave blank for all scheduled apps.
+        type: string
       fixture:
         description: Only prepare the sealed test APK
         type: boolean
@@ -29,12 +32,18 @@ jobs:
           persist-credentials: false
       - id: list
         env:
+          APP: ${{ inputs.app }}
           FIXTURE: ${{ inputs.fixture }}
         run: |
-          apps=$(python3 dw.py watchlist)
-          if [[ "$FIXTURE" == true ]]; then apps='["fixture"]'; fi
+          if [[ "$FIXTURE" == true ]]; then APP=fixture; fi
+          apps=$(python3 dw.py watchlist --matrix --only "$APP")
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
           echo "Watching $apps" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Compare iOS store versions
+        if: inputs.app == '' && !inputs.fixture
+        continue-on-error: true
+        run: python3 ios.py
 
   update:
     needs: discover
@@ -42,7 +51,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: ${{ fromJSON(needs.discover.outputs.apps) }}
+        include: ${{ fromJSON(needs.discover.outputs.apps) }}
     permissions:
       contents: write
       attestations: write
@@ -50,3 +59,6 @@ jobs:
     uses: ./.github/workflows/update-app.yml
     with:
       app: ${{ matrix.app }}
+      mode: ${{ matrix.mode }}
+    secrets:
+      signing: ${{ matrix.mode == 'public' && secrets[matrix.secret] || '' }}

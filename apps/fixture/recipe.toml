@@ -1,2 +1,5 @@
 package = "dev.droidworks.fixture"
 patches = ["Mark DroidWorks fixture"]
+
+[delivery]
+mode = "private"

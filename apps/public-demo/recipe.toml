@@ -1,0 +1,5 @@
+package = "dev.droidworks.publicdemo"
+patches = ["Mark DroidWorks fixture"]
+
+[delivery]
+mode = "public"

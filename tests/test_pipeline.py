@@ -1,3 +1,4 @@
+from contextlib import chdir
 import hashlib
 import io
 import json
@@ -14,6 +15,8 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 import dw
+import handoff
+import release
 
 
 class Pipeline(unittest.TestCase):
@@ -113,7 +116,8 @@ repo = "example/app"
 asset = "*.apk"
 version_code = {code}
 signer = "{signer or self.signer}"
-publish_unsigned = {str(publish).lower()}
+[delivery]
+mode = "{'public' if publish else 'private'}"
 """)
 
     def fetch(self, url, timeout):
@@ -125,17 +129,69 @@ publish_unsigned = {str(publish).lower()}
 
     def test_public_candidate(self):
         self.configure(publish=True)
-        dw.main()
-        lines = dict(line.split("=", 1) for line in self.github.read_text().splitlines())
-        self.assertEqual(set(lines), {"directory"})
-        directory = dw.ROOT / lines["directory"]
-        receipt = json.loads((directory / "receipt.json").read_text())
+        policy = dict(package="dev.droidworks.fixture", certificate=self.signer)
+        (dw.APPS / "test/signing.json").write_text(json.dumps(policy))
+        self.enterContext(chdir(self.directory))
+        info = handoff.plan("test", "public")
+        self.enterContext(patch.dict(os.environ, TAG=info["key"], GITHUB_SHA="a"*40,
+                                     GITHUB_REF="refs/heads/main", GITHUB_REPOSITORY="example/app",
+                                     PATH=f"{self.directory}:{os.environ['PATH']}"))
+        (self.directory / "gh").symlink_to(dw.ROOT / "tests/github.py")
+        handoff.prepare("test", "public")
+        release.validate_public("test", Path("candidate"))
+        with patch.dict(os.environ, TAG="0"*64), self.assertRaisesRegex(ValueError, "revision"):
+            release.validate_public("test", Path("candidate"))
+        bundle = self.directory / "test.pem"
+        bundle.write_bytes((self.root / "key.pem").read_bytes() + (self.root / "cert.pem").read_bytes())
+        release.sign("test", Path("candidate"), Path("signed"), bundle, policy)
+        with patch.dict(os.environ, GITHUB_SHA="b"*40), self.assertRaisesRegex(ValueError, "Stale"):
+            release.publish("test", policy)
+        self.assertFalse(Path("remote").exists())
+        release.publish("test", policy)
+        release.publish("test", policy)
+        self.assertEqual(Path("tag").read_text(), "public/test/2-" + info["key"])
+        self.assertEqual(sorted(p.name for p in Path("remote").iterdir()), ["receipt.json", "test.apk"])
+        receipt = json.loads(Path("remote/receipt.json").read_text())
         self.assertEqual((receipt["version_code"], receipt["version"]), (2, "1.1"))
-        signed = self.directory / "signed-result.apk"
-        self.sign_apk(directory / "unsigned.apk", signed)
+        signed = Path("remote/test.apk")
         subprocess.run([dw.TOOLS / "apksigner", "verify", signed], check=True)
         with ZipFile(signed) as archive:
             self.assertEqual(archive.read("assets/greeting.txt"), b"Hello, DroidWorks!\n")
+
+        handoff.discover("test", "public")
+        self.assertEqual(self.github.read_text(), "skip=true\n")
+        self.github.unlink()
+        signed.write_bytes(b"bad")
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            handoff.discover("test", "public")
+        self.assertFalse(self.github.exists())
+        with self.assertRaisesRegex(ValueError, "signed digest"):
+            release.publish("test", policy)
+
+    def test_local_signing(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, XDG_DATA_HOME=home):
+            self.enterContext(patch.object(dw, "LOCAL_APPS", self.directory / "apps.local"))
+            self.configure(digest=hashlib.sha256(self.good).hexdigest(), code=2)
+            folder = dw.LOCAL_APPS / "mine"
+            shutil.copytree(dw.APPS / "test", folder)
+            recipe = folder / "recipe.toml"
+            with self.assertRaisesRegex(ValueError, "must be local"):
+                dw.recipe("mine")
+            recipe.write_text(recipe.read_text().split("[delivery]")[0])
+            self.assertEqual(dw.recipe("mine")["delivery"]["mode"], "local")
+            with patch.object(sys, "argv", ["dw.py", "watchlist", "--only", "mine"]):
+                with self.assertRaisesRegex(ValueError, "local-only"):
+                    dw.main()
+            apk = self.directory / "original.apk"
+            apk.write_bytes(self.good)
+            with patch.object(sys, "argv", ["dw.py", "local", "mine", "--apk", str(apk)]):
+                dw.main()
+                signed = next(self.output.rglob("mine.apk"))
+                cert = json.loads(signed.with_name("receipt.json").read_text())["certificate"]
+                shutil.rmtree(self.output)
+                dw.main()
+                dw.check_publisher(next(self.output.rglob("mine.apk")), cert)
+            self.assertFalse(self.github.exists())
 
     def test_private_check_and_pinned_replay(self):
         dw.main()
@@ -178,7 +234,7 @@ publish_unsigned = {str(publish).lower()}
         dw.LOCAL.write_text("invalid local syntax")
         self.configure(publish=True, digest=hashlib.sha256(self.good).hexdigest(), code=2)
         dw.main()
-        self.assertTrue(self.github.read_text().startswith("directory="))
+        self.assertFalse(self.github.exists())
         self.assertEqual(len(list(self.output.rglob("unsigned.apk"))), 1)
 
     def test_rejects_untrusted_or_incompatible_updates(self):

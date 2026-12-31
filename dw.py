@@ -15,6 +15,8 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parent
 APPS = ROOT / "apps"
+LOCAL_APPS = ROOT / "apps.local"
+FIXTURES = {"fixture", "public-demo"}
 OUTPUT = ROOT / "output"
 LOCAL = ROOT / "droidworks.local.toml"
 CLI = tomllib.loads((ROOT / "tools.toml").read_text())["desktop"]
@@ -37,31 +39,51 @@ def sha(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def folder_for(app):
+    require(re.fullmatch("[a-z][a-z0-9-]{0,48}", app), "Invalid app ID")
+    if (APPS / app).is_dir():
+        return APPS / app
+    return LOCAL_APPS / app
+
+
+def verifier(app):
+    return folder_for("fixture" if app == "public-demo" else app) / "verify.py"
+
+
 def recipe(app):
-    require(re.fullmatch("[a-z][a-z0-9-]*", app), "Invalid app ID")
-    folder = APPS / app
+    folder = folder_for(app)
     data = tomllib.loads((folder / "recipe.toml").read_text())
     fields = {"package", "patches"}
-    if app != "fixture":
+    if "delivery" in data:
+        fields.add("delivery")
+        require(isinstance(data["delivery"], dict) and set(data["delivery"]) == {"mode"},
+                "Specify delivery.mode")
+    mode = data.get("delivery", {}).get("mode", "local")
+    require(mode in ("local", "private", "public"), "Invalid delivery mode")
+    require(mode == "local" or folder.parent == APPS, "Untracked recipes must be local")
+    if app not in FIXTURES:
+        require(mode == "local" or "github" in data, "Scheduled apps need an upstream release")
         fields.add("sha256")
         require(re.fullmatch("[0-9a-f]{64}", data["sha256"]), "Invalid APK digest")
         if "github" in data:
             fields.add("github")
             source = data["github"]
-            require(set(source) == {"repo", "asset", "signer", "version_code", "publish_unsigned"},
+            if "publish_unsigned" in source:
+                require(source.pop("publish_unsigned") is False, "Use delivery.mode instead of publishing unsigned APKs")
+            require(set(source) == {"repo", "asset", "signer", "version_code"},
                     "Invalid github fields")
             require(re.fullmatch(r"[\w.-]+/[\w.-]+", source["repo"]), "Invalid GitHub repository")
             require(re.fullmatch("[0-9a-f]{64}", source["signer"]), "Invalid signer digest")
             require(source["asset"].endswith(".apk"), "Specify a standalone APK pattern")
             require(type(source["version_code"]) is int and source["version_code"] > 0,
                     "Invalid baseline version code")
-            require(type(source["publish_unsigned"]) is bool, "Expected a publication boolean")
     require(set(data) == fields, f"Invalid fields in {app}/recipe.toml")
     require(re.fullmatch(r"[\w]+(?:\.[\w]+)+", data["package"]), "Invalid package")
     names = data["patches"]
     require(isinstance(names, list) and names and all(isinstance(n, str) and n.strip() for n in names)
             and len(set(names)) == len(names), "Expected distinct patch names")
-    require((folder / "verify.py").is_file(), f"Missing acceptance check for {app}")
+    require(verifier(app).is_file(), f"Missing acceptance check for {app}")
+    data["delivery"] = {"mode": mode}
     return data
 
 
@@ -125,7 +147,8 @@ def patch(app, data, original, work):
         else:
             require(code > source["version_code"], "Expected an update above the pinned version")
 
-    subprocess.run(["gradle", "-q", "--max-workers=2", ":patches:jar"], cwd=ROOT, check=True)
+    local = [f"-PdwLocalApp={app}"] if folder_for(app).parent == LOCAL_APPS else []
+    subprocess.run(["gradle", "-q", "--max-workers=2", *local, ":patches:jar"], cwd=ROOT, check=True)
     bundle = work / "droidworks.mpp"
     shutil.copyfile(ROOT / "patches/build/libs/droidworks.mpp", bundle)
     result = work / "result.json"
@@ -141,7 +164,7 @@ def patch(app, data, original, work):
             and report["packageName"] == package and report["packageVersion"] == version,
             "Morphe did not apply the selected patches cleanly")
     require(identity(output) == (package, code, version), "APK identity changed")
-    subprocess.run([sys.executable, APPS / app / "verify.py", original, output], check=True)
+    subprocess.run([sys.executable, verifier(app), original, output], check=True)
 
     receipt = dict(package=package, version=version, version_code=code,
                    patches=report["appliedPatches"], desktop=DESKTOP, desktop_sha256=DESKTOP_SHA,
@@ -185,11 +208,12 @@ def build(app, apk=None, update=False, expected=None):
             require(expected is None or digest == expected, "Upstream changed during discovery")
             print(f"{app} is current" if digest == data["sha256"] else f"New release for {app}")
             download(url, original, digest)
-        elif app == "fixture":
+        elif app in FIXTURES:
             require(apk is None, "Fixture input is built from source")
-            src = APPS / app / "source"
+            src = APPS / "fixture" / "source"
+            rename = ["--rename-manifest-package", data["package"]] if app == "public-demo" else []
             subprocess.run([TOOLS / "aapt2", "link", "-I", PLATFORM, "--manifest",
-                            src / "AndroidManifest.xml", "-A", src / "assets", "-o", original],
+                            src / "AndroidManifest.xml", *rename, "-A", src / "assets", "-o", original],
                            check=True)
         else:
             shutil.copyfile(apk if apk is not None else local_apk(app), original)
@@ -203,9 +227,6 @@ def build(app, apk=None, update=False, expected=None):
         else:
             ready.rename(target)
         print(target)
-        if update and source["publish_unsigned"] and "GITHUB_OUTPUT" in os.environ:
-            with open(os.environ["GITHUB_OUTPUT"], "a") as out:
-                print(f"directory={target.relative_to(ROOT)}", file=out)
         return target
 
 
@@ -213,7 +234,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("install-sdk", help="Install the pinned platform and build tools with sdkmanager")
-    commands.add_parser("watchlist")
+    watch = commands.add_parser("watchlist")
+    watch.add_argument("--matrix", action="store_true")
+    watch.add_argument("--only", default="")
+    signed = commands.add_parser("local", help="Create an installable APK on this computer only")
+    signed.add_argument("app")
+    inputs = signed.add_mutually_exclusive_group()
+    inputs.add_argument("--apk", type=Path)
+    inputs.add_argument("--latest", action="store_true")
     local = commands.add_parser("build")
     local.add_argument("app")
     local.add_argument("--apk", type=Path, help=f"Original APK, overriding {LOCAL.name}")
@@ -225,7 +253,19 @@ def main():
                         f"build-tools;{BUILD_TOOLS}", f"platforms;{ANDROID}"], check=True)
     elif args.command == "watchlist":
         apps = sorted(p.parent.name for p in APPS.glob("*/recipe.toml"))
-        print(json.dumps([app for app in apps if "github" in recipe(app)]))
+        selected = []
+        for app in apps:
+            data = recipe(app)
+            mode = data["delivery"]["mode"]
+            if mode == "local" or (args.only and app != args.only) or (not args.only and app in FIXTURES):
+                continue
+            secret = "APK_" + app.upper().replace("-", "_") if mode == "public" else ""
+            selected.append(dict(app=app, mode=mode, secret=secret) if args.matrix else app)
+        require(not args.only or selected, "Unknown or local-only app")
+        print(json.dumps(selected))
+    elif args.command == "local":
+        import release
+        release.local(args.app, build(args.app, args.apk, update=args.latest))
     elif args.command == "update":
         build(args.app, update=True)
     else:
