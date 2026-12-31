@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 
 import dw
@@ -133,7 +134,7 @@ def publish(app, policy):
         dw.require(verify(app, Path(tmp), policy) == receipt, "Uploaded release differs from signed build")
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("action", choices=("current", "sign", "publish"))
     parser.add_argument("app")
@@ -141,13 +142,17 @@ if __name__ == "__main__":
     policy = public_policy(args.app)
     if args.action == "current":
         current()
-        raise SystemExit(0)
+        return
     validate_public(args.app, Path("candidate" if args.action == "sign" else "signed"))
     if args.action == "sign":
         with tempfile.TemporaryDirectory(dir="/dev/shm") as tmp:
             bundle = Path(tmp) / "bundle.pem"
             with bundle.open("xb") as stream:
-                subprocess.run(["base64", "--decode"], stdout=stream, check=True)
+                subprocess.run(["base64", "--decode"], stdin=sys.stdin, stdout=stream, check=True)
             sign(args.app, Path("candidate"), Path("signed"), bundle, policy)
     else:
         publish(args.app, policy)
+
+
+if __name__ == "__main__":
+    main()

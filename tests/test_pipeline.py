@@ -1,4 +1,5 @@
 from contextlib import chdir
+import base64
 import hashlib
 import io
 import json
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import uuid
 from unittest.mock import patch
 from zipfile import ZipFile
 
@@ -32,6 +34,11 @@ class Pipeline(unittest.TestCase):
         catalog = dw.ROOT / "gradle/libs.versions.toml"
         short = tomllib.loads(catalog.read_text())["versions"]["smali"]
         self.assertEqual(short, captures(smali, catalog)["currentDigest"][:10])
+
+    def test_matrix(self):
+        for app, mode, secret in [("public-demo", "public", "APK_PUBLIC_DEMO"), ("fixture", "private", "")]:
+            data = subprocess.check_output([sys.executable, dw.ROOT / "dw.py", "watchlist", "--matrix", "--only", app])
+            self.assertEqual(json.loads(data), [dict(app=app, mode=mode, secret=secret)])
 
     def test_fixture_cli(self):
         result = subprocess.check_output(
@@ -143,12 +150,17 @@ mode = "{'public' if publish else 'private'}"
             release.validate_public("test", Path("candidate"))
         bundle = self.directory / "test.pem"
         bundle.write_bytes((self.root / "key.pem").read_bytes() + (self.root / "cert.pem").read_bytes())
-        release.sign("test", Path("candidate"), Path("signed"), bundle, policy)
+        with tempfile.TemporaryFile() as stream, patch.object(sys, "stdin", stream), \
+                patch.object(sys, "argv", ["release.py", "sign", "test"]):
+            stream.write(base64.b64encode(bundle.read_bytes()))
+            stream.seek(0)
+            release.main()
         with patch.dict(os.environ, GITHUB_SHA="b"*40), self.assertRaisesRegex(ValueError, "Stale"):
             release.publish("test", policy)
         self.assertFalse(Path("remote").exists())
-        release.publish("test", policy)
-        release.publish("test", policy)
+        with patch.object(sys, "argv", ["release.py", "publish", "test"]):
+            release.main()
+            release.main()
         self.assertEqual(Path("tag").read_text(), "public/test/2-" + info["key"])
         self.assertEqual(sorted(p.name for p in Path("remote").iterdir()), ["receipt.json", "test.apk"])
         receipt = json.loads(Path("remote/receipt.json").read_text())
@@ -170,27 +182,32 @@ mode = "{'public' if publish else 'private'}"
 
     def test_local_signing(self):
         with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, XDG_DATA_HOME=home):
-            self.enterContext(patch.object(dw, "LOCAL_APPS", self.directory / "apps.local"))
+            app = "local-" + uuid.uuid4().hex
             self.configure(digest=hashlib.sha256(self.good).hexdigest(), code=2)
-            folder = dw.LOCAL_APPS / "mine"
+            folder = dw.LOCAL_APPS / app
             shutil.copytree(dw.APPS / "test", folder)
+            self.addCleanup(shutil.rmtree, folder)
+            original = (dw.ROOT / "apps/fixture/patches/Fixture.kt").read_text()
+            (folder / "patches").mkdir()
+            (folder / "patches/Local.kt").write_text(original.replace("val fixturePatch", "val localPatch")
+                                                    .replace("Mark DroidWorks fixture", "Mark local fixture"))
             recipe = folder / "recipe.toml"
             with self.assertRaisesRegex(ValueError, "must be local"):
-                dw.recipe("mine")
-            recipe.write_text(recipe.read_text().split("[delivery]")[0])
-            self.assertEqual(dw.recipe("mine")["delivery"]["mode"], "local")
-            with patch.object(sys, "argv", ["dw.py", "watchlist", "--only", "mine"]):
+                dw.recipe(app)
+            recipe.write_text(recipe.read_text().split("[delivery]")[0].replace("Mark DroidWorks fixture", "Mark local fixture"))
+            self.assertEqual(dw.recipe(app)["delivery"]["mode"], "local")
+            with patch.object(sys, "argv", ["dw.py", "watchlist", "--only", app]):
                 with self.assertRaisesRegex(ValueError, "local-only"):
                     dw.main()
             apk = self.directory / "original.apk"
             apk.write_bytes(self.good)
-            with patch.object(sys, "argv", ["dw.py", "local", "mine", "--apk", str(apk)]):
+            with patch.object(sys, "argv", ["dw.py", "local", app, "--apk", str(apk)]):
                 dw.main()
-                signed = next(self.output.rglob("mine.apk"))
+                signed = next(self.output.rglob(f"{app}.apk"))
                 cert = json.loads(signed.with_name("receipt.json").read_text())["certificate"]
                 shutil.rmtree(self.output)
                 dw.main()
-                dw.check_publisher(next(self.output.rglob("mine.apk")), cert)
+                dw.check_publisher(next(self.output.rglob(f"{app}.apk")), cert)
             self.assertFalse(self.github.exists())
 
     def test_private_check_and_pinned_replay(self):
