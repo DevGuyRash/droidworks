@@ -1,0 +1,6 @@
+# Optional public App Store metadata checks. Copy this block for each app.
+# [[app]]
+# id = 123456789
+# bundle = "org.example.app"
+# country = "us"
+# version = "1.0"

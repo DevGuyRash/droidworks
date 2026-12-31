@@ -35,16 +35,15 @@ class Handoff(unittest.TestCase):
                 base = tree()
 
     def test_preflight(self):
-        source = {"github": {"publish_unsigned": False}, "package": "a.b", "patches": ["one"]}
+        source = {"github": {}, "delivery": {"mode": "private"}, "package": "a.b", "patches": ["one"]}
         with patch.object(dw, "recipe", return_value=source), \
-                patch.object(handoff, "transport", return_value={"apps": ["reader"]}), \
                 patch.object(dw, "latest", return_value=("url", "a" * 64)) as latest, \
                 patch.object(handoff, "source_tree", return_value=b"code"):
             info = handoff.plan("reader")
             latest.return_value = ("url", "b" * 64)
             self.assertNotEqual(handoff.plan("reader")["tag"], info["tag"])
-            source["github"]["publish_unsigned"] = True
-            with self.assertRaisesRegex(ValueError, "Disable public"):
+            source["delivery"]["mode"] = "public"
+            with self.assertRaisesRegex(ValueError, "does not authorize"):
                 handoff.plan("reader")
 
     def test_existing_and_partial_transfer(self):

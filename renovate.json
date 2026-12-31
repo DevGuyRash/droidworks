@@ -32,6 +32,9 @@
     {
       "matchDepNames": [
         "MorpheApp/smali",
+        "software.morphe.patches",
+        "software.morphe.patches:software.morphe.patches.gradle.plugin",
+        "io.github.morpheapp:morphe-patcher",
         "MorpheApp/morphe-desktop"
       ],
       "addLabels": [

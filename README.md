@@ -1,6 +1,6 @@
 # DroidWorks
 
-DroidWorks keeps Morphe patch source, recipes and acceptance checks for Android apps we own or are authorized to modify. APKs, compiled patch bundles and signing material stay out of Git. The only app here today is a small fixture built from source. It has no executable code.
+DroidWorks keeps Morphe patch source, recipes and acceptance checks for Android apps we own or are authorized to modify. APKs, compiled patch bundles and signing material stay out of Git. The two sample packages share a source fixture with no executable code or launcher activity.
 
 ## Try a complete build
 
@@ -12,7 +12,7 @@ Use Linux, Python 3.11+, JDK 21, Gradle 9.9.4, OpenSSL, age 1.4+, Git, Bash, jq 
 python3 dw.py install-sdk
 python3 dw.py build fixture
 python3 -m unittest discover -s tests -v
-bash tests/test_publish.sh
+python3 dw.py local fixture
 ```
 
 The first build fetches the [Morphe Desktop CLI](https://github.com/MorpheApp/morphe-desktop/blob/v2.9.0/docs/documentation.md) and checks its SHA-256 before use. Gradle resolves the [official patches plugin](https://github.com/MorpheApp/morphe-patches-gradle-plugin) and compiles the desktop bundle at `patches/build/libs/droidworks.mpp`. Morphe changes the greeting in the APK to “Hello, DroidWorks!” and the verifier checks the result against the original. No emulator or phone is needed.
@@ -33,10 +33,18 @@ The last command requires an opted-in GitHub source. [Checks](.github/workflows/
 
 To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.example.toml) to the Git-ignored `droidworks.local.toml` at the repo root. After adding the example reader recipe and setting its path, run `python3 dw.py build reader`. An explicit `--apk` takes precedence. Only local builds without `--apk` consult this file. Fixture builds, updates, digest checks and publication policy stay independent of local preferences. Keep credentials out of it.
 
-Public Actions logs and app identifiers are visible to everyone. Keep confidential inputs local. [Sealed delivery](docs/apps.md#sealed-delivery) encrypts the verified APK and receipt before they leave the runner. Only enable unsigned public distribution when permitted.
+## Choose a destination
+
+| Recipe delivery mode | How to get an installable APK |
+| --- | --- |
+| `local` (default) | Run `python3 dw.py local reader` or add `--latest` for a GitHub source. Use the final path printed. Nothing is uploaded. |
+| `private` | The public builder sends an encrypted APK to a separate signer. Download from its private Releases page while signed in. |
+| `public` | Anyone can download the signed APK from [Releases](https://github.com/DevGuyRash/droidworks/releases). Choose Watch → Custom → Releases for notifications. |
+
+Use the [delivery guide](docs/apps.md#publication-and-signing) before enabling distribution. Public workflows expose app identities, build inputs and logs even for encrypted delivery. Keep confidential apps under `apps.local/`. The optional [iOS watchlist](ios.toml) reports changes to App Store versions in the daily update run. Morphe patches Android APKs only.
 
 ## Tool updates
 
-[Dependency updates](.github/workflows/renovate.yml) proposes changes weekly. Manual runs preview by default. Select **Open pull requests** for a live pass. The reusable FutureDevGuys runner uses the repository's short-lived Actions token and shared policy. Enable Issues and GitHub’s Actions pull request setting in a fork to use the writer. GitHub can require approval to run CI on bot PRs. Workflow files need separate review and updates because the built-in token cannot write them.
+[Dependency updates](.github/workflows/renovate.yml) proposes changes daily. Manual runs preview by default. Select **Open pull requests** for a live pass. The reusable FutureDevGuys runner uses the repository's short-lived Actions token and shared policy. Enable Issues and GitHub’s Actions pull request setting in a fork to use the writer. GitHub can require approval to run CI on bot PRs. Workflow files need separate review and updates because the built-in token cannot write them.
 
-[Renovate](renovate.json) tracks the Desktop release tag and JAR digest together in [tools.toml](tools.toml) and watches MorpheApp/smali main for the Gradle catalog’s short commit pin. The catalog also names the patcher’s Maven coordinate. Check the fixture and upstream compatibility before accepting updates. A tool PR never authorizes signing by itself.
+[Renovate](renovate.json) tracks the Desktop release tag and JAR digest together in [tools.toml](tools.toml) and watches MorpheApp/smali main for the Gradle catalog’s short commit pin. The catalog also names the patcher’s Maven coordinate. Check the fixture and upstream compatibility before accepting updates. Changes to Morphe build tools require review because they can trigger a new public release.

@@ -1,7 +1,7 @@
 name: Dependency updates
 on:
   schedule:
-    - cron: '17 9 * * 2'
+    - cron: '17 9 * * *'
   workflow_dispatch:
     inputs:
       propose:

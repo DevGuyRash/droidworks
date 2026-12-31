@@ -16,6 +16,11 @@ val fixturePatch = patch(
             packageName = "dev.droidworks.fixture",
             name = "DroidWorks Fixture",
             targets = listOf(AppTarget(version = "1.1"), AppTarget(version = "1.0")),
+        ),
+        Compatibility(
+            packageName = "dev.droidworks.publicdemo",
+            name = "DroidWorks Public Demo",
+            targets = listOf(AppTarget(version = "1.1"), AppTarget(version = "1.0")),
         )
     )
     execute {

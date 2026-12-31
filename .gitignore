@@ -7,6 +7,9 @@
 
 # Local inputs and build outputs
 /input/
+/apps.local/
+/candidate/
+/signed/
 /droidworks.local.toml
 /output/
 /dist/
