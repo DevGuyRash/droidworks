@@ -1,12 +1,30 @@
-name: Preview dependency updates
+name: Dependency updates
 on:
+  schedule:
+    - cron: '17 9 * * 2'
   workflow_dispatch:
+    inputs:
+      propose:
+        description: Open pull requests instead of previewing
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
-  issues: read
-  pull-requests: read
+permissions: {}
 
 jobs:
-  renovate:
-    uses: FutureDevGuys/.github/.github/workflows/renovate-repository.yml@8614ea0f6b86d5143171b47d2159a0c3f02d03d1 # main
+  preview:
+    if: github.event_name == 'workflow_dispatch' && !inputs.propose
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: FutureDevGuys/.github/.github/workflows/renovate-repository.yml@548484e81a325279b0208a2e4b3f61021899938b # main
+  propose:
+    if: github.event_name == 'schedule' || inputs.propose
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+      checks: read
+    uses: FutureDevGuys/.github/.github/workflows/renovate-repository-pr.yml@548484e81a325279b0208a2e4b3f61021899938b # main

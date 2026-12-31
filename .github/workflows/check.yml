@@ -17,6 +17,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - uses: ./.github/actions/setup-age
       - run: python3 dw.py watchlist
       - run: python3 -m unittest discover -s tests -v
       - run: bash tests/test_publish.sh

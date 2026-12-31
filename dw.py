@@ -17,8 +17,9 @@ ROOT = Path(__file__).resolve().parent
 APPS = ROOT / "apps"
 OUTPUT = ROOT / "output"
 LOCAL = ROOT / "droidworks.local.toml"
-DESKTOP = "2.9.0"
-DESKTOP_SHA = "3da858a137836cf0c98499183320d8689a4df90c7fc62e560156ff6c9d4b54bd"
+CLI = tomllib.loads((ROOT / "tools.toml").read_text())["desktop"]
+DESKTOP = CLI["tag"].removeprefix("v")
+DESKTOP_SHA = CLI["sha256"]
 SDK = Path(os.environ.get("ANDROID_HOME", Path.home() / "Android/Sdk"))
 BUILD_TOOLS = "37.0.0"
 ANDROID = "android-37.0"
@@ -171,7 +172,7 @@ def local_apk(app):
         raise ValueError(f"Invalid inputs.{app} in {LOCAL.name}: {error}") from None
 
 
-def build(app, apk=None, update=False):
+def build(app, apk=None, update=False, expected=None):
     data = recipe(app)
     dest = OUTPUT / app
     dest.mkdir(parents=True, exist_ok=True)
@@ -181,6 +182,7 @@ def build(app, apk=None, update=False):
         if update:
             source = data["github"]
             url, digest = latest(source)
+            require(expected is None or digest == expected, "Upstream changed during discovery")
             print(f"{app} is current" if digest == data["sha256"] else f"New release for {app}")
             download(url, original, digest)
         elif app == "fixture":
@@ -204,6 +206,7 @@ def build(app, apk=None, update=False):
         if update and source["publish_unsigned"] and "GITHUB_OUTPUT" in os.environ:
             with open(os.environ["GITHUB_OUTPUT"], "a") as out:
                 print(f"directory={target.relative_to(ROOT)}", file=out)
+        return target
 
 
 def main():
