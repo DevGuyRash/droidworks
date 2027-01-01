@@ -45,6 +45,12 @@
   ],
   "packageRules": [
     {
+      "description": "Use Google's Central mirror for patcher metadata so rate limits on Mend's shared runners do not stall grouped updates.",
+      "matchDatasources": ["maven"],
+      "matchPackageNames": ["io.github.morpheapp:morphe-patcher"],
+      "registryUrls": ["https://maven-central.storage-download.googleapis.com/maven2/"]
+    },
+    {
       "matchDepNames": [
         "software.morphe.patches",
         "software.morphe.patches:software.morphe.patches.gradle.plugin",

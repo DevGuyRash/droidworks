@@ -25,7 +25,16 @@ class Pipeline(unittest.TestCase):
     def test_tool_pins(self):
         config = json.loads((dw.ROOT / "renovate.json").read_text())
         self.assertIn("github>FutureDevGuys/.github:mend", config["extends"])
-        self.assertNotIn("MorpheApp/smali", config["packageRules"][0]["matchDepNames"])
+        rules = config["packageRules"]
+        held = {name for rule in rules if "manual-review" in rule.get("addLabels", [])
+                for name in rule.get("matchDepNames", []) + rule.get("matchPackageNames", [])}
+        self.assertNotIn("MorpheApp/smali", held)
+        patcher = "io.github.morpheapp:morphe-patcher"
+        self.assertIn(patcher, held)
+        mirror, = (rule for rule in rules if "registryUrls" in rule)
+        self.assertEqual(mirror["matchDatasources"], ["maven"])
+        self.assertEqual(mirror["matchPackageNames"], [patcher])
+        self.assertEqual(mirror["registryUrls"], ["https://maven-central.storage-download.googleapis.com/maven2/"])
         managers = config["customManagers"]
         desktop, smali, bundletool = managers
         def captures(manager, path):
