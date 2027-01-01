@@ -1,6 +1,6 @@
 # DroidWorks
 
-DroidWorks keeps Morphe patch source, recipes and acceptance checks for Android apps we own or are authorized to modify. APKs, compiled patch bundles and signing material stay out of Git. The two sample packages share a source fixture with no executable code or launcher activity.
+DroidWorks keeps Morphe patch source, recipes and acceptance checks for Android apps we own or are authorized to modify. APKs, compiled patch bundles and signing material stay out of Git. The two release samples share a source fixture with no launcher. A separate instrumented test APK exercises actual DEX edits, split resources and upgrades.
 
 ## Try a complete build
 
@@ -29,9 +29,9 @@ python3 dw.py watchlist
 python3 dw.py update reader
 ```
 
-The last command requires an opted-in GitHub source. [Checks](.github/workflows/check.yml) run the fixture and update tests on pull requests and main. [Updates](.github/workflows/updates.yml) check configured apps daily and on manual dispatch. The watchlist starts empty. The release test runs the publication script with a stand-in for the GitHub CLI.
+The last command requires a GitHub release or a direct HTTPS source. For local collection and signing, see [Android sources](docs/sources.md). [Checks](.github/workflows/check.yml) run the fixture and update tests on pull requests and main. [Updates](.github/workflows/updates.yml) check configured apps daily and on manual dispatch. The watchlist starts empty. The release test runs the publication script with a stand-in for the GitHub CLI.
 
-To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.example.toml) to the Git-ignored `droidworks.local.toml` at the repo root. After adding the example reader recipe and setting its path, run `python3 dw.py build reader`. An explicit `--apk` takes precedence. Only local builds without `--apk` consult this file. Fixture builds, updates, digest checks and publication policy stay independent of local preferences. Keep credentials out of it.
+To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.example.toml) to the Git-ignored `droidworks.local.toml` at the repo root. After adding the example reader recipe and setting its path, run `python3 dw.py build reader`. An explicit `--apk` takes precedence. Local builds without `--apk` and device sync without `--serial` consult this file. Fixture builds, updates, digest checks and publication policy stay independent of local preferences. Keep credentials out of it.
 
 ## Choose a destination
 
@@ -41,12 +41,16 @@ To reuse input paths, copy [droidworks.local.example.toml](droidworks.local.exam
 | `private` | The public builder sends an encrypted APK to a separate signer. Download from its private Releases page while signed in. |
 | `public` | Anyone can download the signed APK from [Releases](https://github.com/DevGuyRash/droidworks/releases). Choose Watch → Custom → Releases for notifications. |
 
-Use the [delivery guide](docs/apps.md#publication-and-signing) before enabling distribution. Public workflows expose app identities, build inputs and logs even for encrypted delivery. Keep confidential apps under `apps.local/`. The optional [iOS watchlist](ios.toml) reports changes to App Store versions in the daily update run. Morphe patches Android APKs only.
+Use the [delivery guide](docs/apps.md#publication-and-signing) before enabling distribution. Public workflows expose app identities, build inputs and logs even for encrypted delivery. Keep confidential apps under `apps.local/`. The optional [iOS watchlist](ios.toml) opens a GitHub issue for each new App Store version that differs from the baseline. Morphe patches Android APKs only.
 
 ## Tool updates
 
-[Dependency updates](.github/workflows/renovate.yml) proposes changes daily. Manual runs preview by default. Select **Open pull requests** for a live pass. The reusable FutureDevGuys runner uses the repository's short-lived Actions token and shared policy. Enable Issues and GitHub’s Actions pull request setting in a fork to use the writer. GitHub can require approval to run CI on bot PRs. Workflow files need separate review and updates because the built-in token cannot write them.
+[Hosted Renovate](https://github.com/apps/renovate) is the sole dependency writer. Install it on the public repository only. Keep the [FutureDevGuys hosted preset](https://github.com/FutureDevGuys/.github/blob/main/mend.json) alongside the local managers and review rules. The Android update workflow is independent of Renovate.
 
-[Renovate](renovate.json) tracks the Desktop release tag and JAR digest together in [tools.toml](tools.toml) and watches MorpheApp/smali main for the Gradle catalog’s short commit pin. The catalog also names the patcher’s Maven coordinate. Check the fixture and upstream compatibility before accepting updates. Changes to Morphe build tools require review because they can trigger a new public release.
+[Renovate](renovate.json) tracks the Desktop release tag and JAR digest together in [tools.toml](tools.toml) and watches MorpheApp/smali main for the Gradle catalog’s short commit pin. The catalog also names the patcher’s Maven coordinate. Check the fixture and upstream compatibility before accepting updates. Smali digest PRs can merge after the shared policy and the DEX regression pass. The pin controls compilation. Desktop supplies the runtime. Changes to Desktop, the patcher and the Gradle plugin still require review. A merged Smali digest changes the build inputs. The next update run can publish new public builds and private delivery will propose an updated builder pin for review.
 
-[Automatic merging](.github/workflows/automerge.yml) uses the shared FutureDevGuys policy after a successful `verify` check and retries daily. Manual runs preview by default. The merger checks the proposal identity, labels, current branch and CI. Reviews are still required for protected changes including majors and the Smali commit. An Actions-token merge explicitly dispatches Check on main if the merged commit is still current.
+[Automatic merging](.github/workflows/automerge.yml) uses the shared FutureDevGuys policy after a successful `verify` check and retries daily. Manual runs preview by default. All triggers stay in preview until the repository variable `RENOVATE_MERGE_ENABLED` equals `true`. Verify a genuine Renovate App PR starts CI automatically and check the preview result before enabling writes. Clear the variable to pause merging. Workflow file changes require separate handling. The merger checks the proposal identity, labels, current branch and CI. Reviews are still required for protected changes including majors and changes to the release tooling. An Actions-token merge explicitly dispatches Check on main if the merged commit is still current.
+
+## Verify Android compatibility
+
+The normal suite runs a synthetic split APK through the same CLI as local builds. It downloads the pinned, digest-checked Google bundletool, signs each original component with a disposable publisher identity and checks the resulting DEX and split-only resource, then reads and writes the DEX with the pinned Smali dependency independently of Desktop. Renovate tracks bundletool and its checksum together. Run the [emulator test](docs/sources.md#emulator-check) to observe the modified method and an in-place update on Android.

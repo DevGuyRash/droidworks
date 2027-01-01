@@ -1,5 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "github>FutureDevGuys/.github:mend"
+  ],
   "customManagers": [
     {
       "customType": "regex",
@@ -26,12 +29,23 @@
       "datasourceTemplate": "git-refs",
       "currentValueTemplate": "main",
       "autoReplaceStringTemplate": "smali = \"{{{replace '[0-9a-f]{30}$' '' newDigest}}}\" # {{{newDigest}}}"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^tests/test_probe\\.py$/"
+      ],
+      "matchStrings": [
+        "BUNDLETOOL = \"(?<currentValue>[0-9.]+)\"\\s+CHECKSUM = \"(?<currentDigest>[a-f0-9]{64})\""
+      ],
+      "depNameTemplate": "google/bundletool",
+      "datasourceTemplate": "github-release-attachments",
+      "versioningTemplate": "semver-coerced"
     }
   ],
   "packageRules": [
     {
       "matchDepNames": [
-        "MorpheApp/smali",
         "software.morphe.patches",
         "software.morphe.patches:software.morphe.patches.gradle.plugin",
         "io.github.morpheapp:morphe-patcher",
