@@ -32,10 +32,11 @@ jobs:
       issues: write
       checks: read
       statuses: read
-    uses: FutureDevGuys/.github/.github/workflows/automerge-repository.yml@dedd7cd59ba1078ddb1711b615c14d98196755d3 # main
+    uses: FutureDevGuys/.github/.github/workflows/automerge-repository.yml@326525f8c3495516a9f0e4879f9bf7966cf65466 # main
     with:
       required-check: verify
       trusted-bot-id: '29139614' # renovate[bot]
+      workflow-pin-check: check.yml
       dry-run: ${{ vars.RENOVATE_MERGE_ENABLED != 'true' || inputs.dry-run || false }}
 
   recheck:

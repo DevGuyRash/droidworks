@@ -24,7 +24,7 @@ import release
 class Pipeline(unittest.TestCase):
     def test_tool_pins(self):
         config = json.loads((dw.ROOT / "renovate.json").read_text())
-        self.assertIn("github>FutureDevGuys/.github:mend", config["extends"])
+        self.assertIn("github>FutureDevGuys/.github:mend-majors", config["extends"])
         rules = config["packageRules"]
         held = {name for rule in rules if "manual-review" in rule.get("addLabels", [])
                 for name in rule.get("matchDepNames", []) + rule.get("matchPackageNames", [])}
