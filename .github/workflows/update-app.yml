@@ -21,7 +21,7 @@ env:
 
 jobs:
   build:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -65,7 +65,7 @@ jobs:
   sealed:
     needs: build
     if: github.ref == 'refs/heads/main' && needs.build.outputs.tag != '' && inputs.mode == 'private'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
@@ -91,7 +91,7 @@ jobs:
   sign:
     needs: build
     if: github.ref == 'refs/heads/main' && needs.build.outputs.tag != '' && inputs.mode == 'public'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -123,7 +123,7 @@ jobs:
 
   publish:
     needs: [build, sign]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
       contents: write
