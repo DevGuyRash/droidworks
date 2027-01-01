@@ -32,7 +32,7 @@ jobs:
       issues: write
       checks: read
       statuses: read
-    uses: FutureDevGuys/.github/.github/workflows/automerge-repository.yml@326525f8c3495516a9f0e4879f9bf7966cf65466 # main
+    uses: FutureDevGuys/.github/.github/workflows/automerge-repository.yml@279446bc2e6454509795856dd4bb88c97ce590db # main
     with:
       required-check: verify
       trusted-bot-id: '29139614' # renovate[bot]
