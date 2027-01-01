@@ -26,6 +26,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       apps: ${{ steps.list.outputs.apps }}
+      ios: ${{ steps.ios.outputs.ios }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -40,10 +41,27 @@ jobs:
           echo "apps=$apps" >> "$GITHUB_OUTPUT"
           echo "Watching $apps" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Compare iOS store versions
+      - id: ios
         if: inputs.app == '' && !inputs.fixture
-        continue-on-error: true
-        run: python3 ios.py
+        run: |
+          enabled=$(python3 ios.py --enabled) || enabled=true
+          echo "ios=$enabled" >> "$GITHUB_OUTPUT"
+
+  store:
+    needs: discover
+    if: needs.discover.outputs.ios == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: python3 ios.py --notify
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   update:
     needs: discover

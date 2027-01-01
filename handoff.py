@@ -18,11 +18,11 @@ def source_tree(ref="HEAD"):
     entries = subprocess.check_output(["git", "ls-tree", "-r", "-z", ref], cwd=dw.ROOT)
     ignored = {b"README.md", b"renovate.json", b".gitignore", b"ios.py", b"ios.toml",
                b".github/workflows/automerge.yml",
-               b".github/workflows/check.yml", b".github/workflows/renovate.yml"}
+               b".github/workflows/check.yml"}
     records = []
     for entry in entries.split(b"\0"):
         path = entry.partition(b"\t")[2]
-        if path and path not in ignored and not path.startswith((b"docs/", b"tests/")):
+        if path and path not in ignored and not path.startswith((b"docs/", b"tests/", b"contrib/")):
             records.append(entry)
     return b"\0".join(records) + b"\0"
 
@@ -45,7 +45,7 @@ def plan(app, mode="private"):
     if app in dw.FIXTURES:
         upstream = "fixture"
     else:
-        _, upstream = dw.latest(recipe["github"])
+        _, upstream = dw.latest(dw.provider(recipe))
     key = build_key(app, upstream)
     tag = f"sealed-{app}-{key}" if mode == "private" else key
     return dict(app=app, upstream=upstream, key=key, tag=tag,
