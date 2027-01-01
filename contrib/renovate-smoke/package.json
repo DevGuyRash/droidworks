@@ -2,6 +2,6 @@
   "name": "droidworks-renovate-smoke",
   "private": true,
   "devDependencies": {
-    "kleur": "4.1.4"
+    "kleur": "4.1.5"
   }
 }
