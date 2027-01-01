@@ -23,8 +23,11 @@ import release
 
 class Pipeline(unittest.TestCase):
     def test_tool_pins(self):
-        managers = json.loads((dw.ROOT / "renovate.json").read_text())["customManagers"]
-        desktop, smali = managers
+        config = json.loads((dw.ROOT / "renovate.json").read_text())
+        self.assertIn("github>FutureDevGuys/.github:mend", config["extends"])
+        self.assertNotIn("MorpheApp/smali", config["packageRules"][0]["matchDepNames"])
+        managers = config["customManagers"]
+        desktop, smali, bundletool = managers
         def captures(manager, path):
             expression = manager["matchStrings"][0].replace("(?<", "(?P<")
             return re.search(expression, (dw.ROOT / path).read_text()).groupdict()
@@ -32,6 +35,9 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(captures(desktop, "tools.toml"),
                          {"currentValue": "v" + dw.DESKTOP, "currentDigest": dw.DESKTOP_SHA})
         catalog = dw.ROOT / "gradle/libs.versions.toml"
+        probe = captures(bundletool, "tests/test_probe.py")
+        self.assertRegex(probe["currentValue"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(len(probe["currentDigest"]), 64)
         short = tomllib.loads(catalog.read_text())["versions"]["smali"]
         self.assertEqual(short, captures(smali, catalog)["currentDigest"][:10])
 
@@ -209,6 +215,55 @@ mode = "{'public' if publish else 'private'}"
                 dw.main()
                 dw.check_publisher(next(self.output.rglob(f"{app}.apk")), cert)
             self.assertFalse(self.github.exists())
+
+    def test_direct_source_and_sync_history(self):
+        digest = hashlib.sha256(self.good).hexdigest()
+        recipe = dw.APPS / "test/recipe.toml"
+        recipe.write_text(recipe.read_text().replace('[github]\nrepo = "example/app"\nasset = "*.apk"',
+            '[direct]\nurl = "https://example.org/app.apk"\nsha256_url = "https://example.org/checksum"')
+            .replace('mode = "private"', 'mode = "local"'))
+        checksum = digest
+        def fetch(url, timeout):
+            if url == "https://example.org/checksum":
+                return io.BytesIO((checksum + "  app.apk\n").encode())
+            self.assertEqual(url, "https://example.org/app.apk")
+            return io.BytesIO(self.good)
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, XDG_DATA_HOME=home), \
+                patch("urllib.request.urlopen", side_effect=fetch), patch.object(sys, "argv", ["dw.py", "sync", "test"]):
+            dw.main()
+            record = self.output / "test/history.json"
+            state = json.loads(record.read_text())
+            self.assertEqual(len(state), 1)
+            self.assertEqual(state[0]["input"], digest)
+            with patch("dw.patch", side_effect=AssertionError("unexpected rebuild")):
+                dw.main()
+            self.assertEqual(json.loads(record.read_text()), state)
+            signed = next(self.output.rglob("local/receipt.json"))
+            saved = signed.read_bytes()
+            signed.write_text(json.dumps(dict(json.loads(saved), input_sha256="f" * 64)))
+            with self.assertRaisesRegex(ValueError, "different build"):
+                dw.main()
+            signed.write_bytes(saved)
+            checksum = "f" * 64
+            with self.assertRaisesRegex(ValueError, "SHA-256"):
+                dw.main()
+            checksum = digest
+            with tempfile.TemporaryDirectory() as empty, patch.dict(os.environ, XDG_DATA_HOME=empty):
+                with self.assertRaisesRegex(ValueError, "Restore"):
+                    dw.main()
+            self.assertEqual(json.loads(record.read_text()), state)
+
+            record.write_text(json.dumps([dict(state[-1], version_code=3)]))
+            with patch("release.local", side_effect=AssertionError("unexpected signing")):
+                with self.assertRaisesRegex(ValueError, "downgrade"):
+                    dw.main()
+            self.assertEqual(json.loads(record.read_text())[0]["version_code"], 3)
+            record.write_text(json.dumps(state))
+            shutil.rmtree(record.parent / state[-1]["build"])
+            dw.main()
+            restored = json.loads(record.read_text())[-1]
+            self.assertEqual(restored["certificate"], state[0]["certificate"])
+            self.assertTrue((record.parent / restored["build"] / "local/test.apk").is_file())
 
     def test_private_check_and_pinned_replay(self):
         dw.main()

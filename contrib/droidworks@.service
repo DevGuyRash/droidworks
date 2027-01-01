@@ -1,0 +1,9 @@
+[Unit]
+Description=Check and sign local DroidWorks app %i
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/repos/droidworks
+ExecStart=/usr/bin/python3 dw.py sync %i
+EnvironmentFile=-%h/.config/droidworks/environment
+UMask=0077

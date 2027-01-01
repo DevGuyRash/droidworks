@@ -26,3 +26,13 @@ kotlin {
 tasks.jar {
     archiveFileName.set("droidworks.mpp")
 }
+
+// Desktop supplies its own runtime. Exercise the pinned compiler dependency separately.
+tasks.register<JavaExec>("roundTripDex") {
+    classpath = configurations["compileClasspath"]
+    mainClass.set(rootProject.file("tests/probe/RoundTrip.java").absolutePath)
+    val input = providers.gradleProperty("probeDex")
+    doFirst {
+        args(input.get(), input.get() + ".roundtrip.dex")
+    }
+}

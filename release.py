@@ -55,7 +55,7 @@ def sign(app, directory, out, bundle, policy):
     verify(app, out, policy)
 
 
-def local(app, directory):
+def local(app, directory, expected=None):
     package = dw.recipe(app)["package"]
     home = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
     keys = (home / "droidworks/keys").resolve()
@@ -65,6 +65,7 @@ def local(app, directory):
                "Local key directory must be owner-only")
     bundle = keys / f"{package}.pem"
     if not bundle.exists():
+        dw.require(not expected, "Restore the original local signing key before syncing")
         with tempfile.TemporaryDirectory(dir=keys) as tmp:
             key, cert = Path(tmp) / "key", Path(tmp) / "cert"
             subprocess.run(["openssl", "req", "-newkey", "rsa:3072", "-nodes", "-x509", "-sha256",
@@ -75,15 +76,20 @@ def local(app, directory):
             os.link(key, bundle)
     dw.require(not bundle.is_symlink() and not bundle.stat().st_mode & 0o077, "Unsafe local key file")
     policy = dict(package=package, certificate=certificate(bundle))
+    dw.require(not expected or expected == policy["certificate"], "Local signing identity changed")
     out = directory / "local"
     if out.exists():
-        verify(app, out, policy)
+        signed = verify(app, out, policy)
+        original = json.loads((directory / "receipt.json").read_text())
+        dw.require(all(signed.get(field) == value for field, value in original.items()),
+                   "Signed APK belongs to a different build")
     else:
         with tempfile.TemporaryDirectory(dir=directory) as tmp:
             ready = Path(tmp) / "ready"
             sign(app, directory, ready, bundle, policy)
             ready.rename(out)
     print(out / f"{app}.apk")
+    return policy["certificate"]
 
 
 def public_policy(app):

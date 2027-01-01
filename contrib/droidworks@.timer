@@ -1,0 +1,10 @@
+[Unit]
+Description=Check local DroidWorks app %i daily
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

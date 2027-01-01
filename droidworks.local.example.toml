@@ -2,3 +2,7 @@
 # Relative paths start at the repository root. Absolute and ~/ paths work too.
 [inputs]
 reader = "input/reader.apk"
+
+# Optional. One explicitly authorized ADB serial per local device recipe.
+[devices]
+# reader = "your-device-serial"
